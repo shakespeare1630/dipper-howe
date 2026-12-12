@@ -7,21 +7,16 @@ pricing.json (credits_per_prompt); pipeline.py follows it.
   reserve accounting unchanged, and sends the same requests as before the switch existed.
 * Below the full limit, LOW_BUDGET is True and the reduced-budget rules run (pipeline.py):
   - every call is sent only if its worst case at its full output cap, with those of the calls before it in its batch,
-    fits under the limit itself (less HARD_ROOM, kept for input tokens above the estimate);
+    fits under the limit itself (less HARD_ROOM, kept for input tokens above the chars / 3 estimate);
   - the tail rounds after the last step run only when every round of the plan went out at its planned model and
     effort, so they are the first to go;
-  - the planner (pipeline.fit_rest_low, plan.low_rule) makes only the standard planner's moves, each only while the
-    rest of the plan does not fit: the later patch round moves from xhigh to high, a gpt-6-astra round moves to xhigh,
-    then the other patch round moves to high. With low_rule "fixed" it never lowers a max round and never drops a round:
-    a round whose call does not fit when it is due is sent at its fallback, and left out when that does not fit either.
-    With "lower_max" it then moves the max rounds to xhigh and then drops rounds, each pass latest first. The first round
-    is never lowered by the planner;
-  - a gate ask is capped at 1,500 output tokens, and a gate runs only when all its asks fit;
-  - a patch edit at high effort is capped at 12,000 output tokens (held as pipeline.PATCH_HELD sets), and the second
-    text read runs at high effort;
-  - the input estimate is chars / 2.5 + 1,500 tokens per image (chars / 3 + 3,000 at the full limit);
+  - the planner then cuts in this order: rounds 17-9 move from xhigh to high (latest first), as the standard planner
+    lowers them; the gpt-6-astra rounds 7, 5 and 2 move to xhigh (latest first), as the standard planner moves them;
+    rounds 17-9 are dropped (latest first); only then do rounds 8-5 move from max to xhigh, then to high, and then are
+    dropped (latest first); last, rounds 4-2 move to high. The first round is never lowered by the planner;
+  - a gate ask is capped at 4,096 output tokens, and a gate runs only when all its asks fit;
   - the final select's reserve is never held (one survivor);
-  - each module-writing call is held at its parent module's size plus an allowance, and a max rewrite at its full output cap;
+  - each module-writing call is held at its parent module's size plus an allowance;
   - the rewrite that removes a whole-object stretch from the chosen module is held at its full output cap and sent
     only when that fits under the limit itself; otherwise the shipped-module check falls back to the newest module
     without the stretch;
@@ -44,8 +39,8 @@ FULL_LIMIT = 5_000_000  # the per-prompt credit limit the standard plan is made 
 LOW_BUDGET = CREDIT_LIMIT < FULL_LIMIT  # the switch (see the module docstring)
 SAFETY = max(0.06, 150_000 / max(CREDIT_LIMIT, 150_000)) if LOW_BUDGET else 0.06  # all of it at a limit of 150,000 or less
 HARD_ROOM = 0.01  # below the full limit: share of the limit the full-cap check keeps back
-TOKENS_PER_IMAGE = 1500 if LOW_BUDGET else 3000  # measured 1.20 tokens per 32-px patch: 1,230 for a 1024 px image
-CHARS_PER_TOKEN = 2.5 if LOW_BUDGET else 3.0  # with 1,500 per image, above the real input of every recorded request
+TOKENS_PER_IMAGE = 3000
+CHARS_PER_TOKEN = 3.0
 
 
 def call_credits(model: str, input_tokens: int, output_tokens: int) -> float:
@@ -55,8 +50,7 @@ def call_credits(model: str, input_tokens: int, output_tokens: int) -> float:
             + output_tokens * weights["long_output_credits_per_token" if long else "output_credits_per_token"])
 
 
-RESERVE_OUTPUT = {("gpt-6-astra", 22000): 18500, ("gpt-6.1-sol", 44000): 36000, ("gpt-6.1-sol", 32768): 24000,
-                  ("gpt-6.1-sol", 8192): 2048, ("gpt-6.2-sol", 44000): 36000, ("gpt-6.2-sol", 32768): 24000,
+RESERVE_OUTPUT = {("gpt-6-astra", 22000): 18500, ("gpt-6.2-sol", 44000): 36000, ("gpt-6.2-sol", 32768): 24000,
                   ("gpt-6.2-sol", 8192): 2048}
 
 

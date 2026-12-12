@@ -312,7 +312,7 @@ def _false_guards(src: str) -> str:
 
 
 def _is_guard(src: str, toks: list, k: int, match: dict[int, int]) -> bool:
-    """Whether THREE.X at tokens k..k+2 is only tested for truth."""
+    """Whether THREE.X at tokens k..k+2 is only checked for truth."""
     prev = _text(src, toks[k - 1]) if k else ";"
     nxt = _text(src, toks[k + 3]) if k + 3 < len(toks) else ";"
     if nxt in (".", "?.", "(", "[", "?.(", "?.[", "++", "--", "`") or nxt in _ASSIGN or toks[k + 3:k + 4] and toks[k + 3][0] in ("tmpl", "tmplh"):

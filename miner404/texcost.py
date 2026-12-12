@@ -1108,7 +1108,7 @@ class Walker:
 
 
 _EXPORT = re.compile(r"export\s+default\s+function\s*(?:[A-Za-z_$][\w$]*\s*)?\(")
-LIMIT_MS = 4000.0  # estimates at or above this are too slow to ship unchanged (calibrated on measured validator times)
+LIMIT_MS = 4000.0  # estimates at or above this are too slow to ship unchanged
 
 
 @dataclass(frozen=True)

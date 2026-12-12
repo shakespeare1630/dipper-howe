@@ -27,7 +27,7 @@ Steps (pitch):
    side views of vehicles and boats with a slightly raised camera, which the box frame scores almost level.
    A second-chance pitch goes through steps 4 and 5 like any other, and through two guards of its own:
    - long thin: none when the photo shows a long thin object slanting across it (photo.slanted_long_object, the
-     pipeline's own SLANT check), or when the far-camera width and depth of step 4 differ more than 4:1;
+     pipeline's own slant check), or when the far-camera width and depth of step 4 differ more than 4:1;
    - edge-on: none when a FRONT_JUDGE view from below the object keeps under 3/5 of its silhouette area after the pitch
      (a thin flat face turned edge-on to that camera).
 4. Size: two renders with a far camera (near orthographic), front and side: the pitch is kept only for a low module,
@@ -71,7 +71,7 @@ Steps (pitch):
    - Level photo: the test of step 7 on the photo mask of step 1 and the elevation-0 module mask of step 2; when it
      holds, step 8 does not pitch.
    - Low, on the precise box: one probe render of the module with one block where the pitch statement would go. The
-     block measures the precise box (every vertex) of the object as it stands there and puts a black unit cube in its
+     block reads the precise box (every vertex) of the object as it stands there and puts a black unit cube in its
      place when height <= FB_LOW x max(width, depth), else a black slab a quarter as high; the pitch is made only when
      the probe shows the cube (box at least half as high as wide). The shipped module carries the plain pitch statement.
 
@@ -80,7 +80,7 @@ when step 5 drops a second-chance pitch and step 6 pitches by another angle); th
 render (they reuse those of steps 2, 4 and 5), step 6 renders only what steps 4 and 5 did not, and step 8 renders only
 the fit renders that steps 1-7 did not make and its probe (at most 3 when steps 1-7 made none, else at most 1).
 Every number that decides in steps 1-7 is an exact integer or fraction (numpy integer arrays, Python ints,
-fractions.Fraction; photo.py's SLANT check is exact too); step 8's fit uses IEEE double arithmetic in a fixed order and
+fractions.Fraction; photo.py's slant check is exact too); step 8's fit uses IEEE double arithmetic in a fixed order and
 Pillow's box resize, Gaussian blur and 3 x 3 rank filters (numpy and Pillow are pinned in requirements.txt), and its low
 test is read from a render. So every machine reaches the same decision from the same photo and render bytes and a
 replay repeats it. A rejected render (pipeline.PatientRenderer's verdicts: renderer rejection, render timeout,
@@ -609,7 +609,7 @@ def pitch(render: Render, image: bytes, source: str, front: bytes, front_options
           info: dict | None = None) -> str:
     """The module to ship: `source` pitched toward the camera when the rule above holds, else `source` unchanged.
     `front` is `source` rendered with `front_options` (the shipped-module check's render). Never raises, except the
-    transport failures in PASS_THROUGH. `info` (optional) receives what was measured and why."""
+    transport failures in PASS_THROUGH. `info` (optional) receives what was read and why."""
     info = {} if info is None else info
     try:
         return _with_fallback(render, image, source, front, front_options, info)
@@ -627,7 +627,7 @@ def pitch(render: Render, image: bytes, source: str, front: bytes, front_options
 
 def _second(photo: PhotoMask, covered: dict[int, tuple[np.ndarray, np.ndarray]], info: dict) -> int | None:
     """Step 3b on the photo mask and the module's (mask, luminance) by elevation: the best elevation when the second
-    chance fires, else None; what it measured goes to info["second"]."""
+    chance fires, else None; what it read goes to info["second"]."""
     target = centred(photo.mask, photo.lum)
     frames = {}
     for elevation, (mask, lum) in covered.items():
@@ -732,7 +732,7 @@ def _pitch(render: Render, image: bytes, source: str, front: bytes, front_option
 def _stacked(render: Render, image: bytes, source: str, front: bytes, front_options: RenderOptions, info: dict) -> str:
     """Steps 1-5 (_pitch), then step 6 when they keep the module unpitched after scoring the fit, and step 7 on a pitch
     of the second chance or of step 6; all read their renders through one cache, so step 6 repeats no render of steps
-    2-5 and step 7 adds none. What steps 6 and 7 measured goes to info["looser"] and info["level"]."""
+    2-5 and step 7 adds none. What steps 6 and 7 read goes to info["looser"] and info["level"]."""
     made: dict[tuple[str, RenderOptions], bytes] = {}
 
     def once(text: str, options: RenderOptions) -> bytes:
@@ -777,7 +777,7 @@ def level_photo(photo: np.ndarray, flat: np.ndarray) -> tuple[bool | None, list[
 def _level(render: Render, image: bytes, source: str, info: dict) -> bool:
     """Step 7: whether a pitch of the second chance or of step 6 is dropped (False when LEVEL_LONG or LEVEL_TALLER is
     None); the photo mask of step 1 and the elevation-0 mask of step 2 again (the same bytes give the same masks; the
-    fit renders come from the cache). What it measured goes to info["level"]."""
+    fit renders come from the cache). What it read goes to info["level"]."""
     if LEVEL_LONG is None or LEVEL_TALLER is None:
         return False
     photo = photo_mask(image)
@@ -799,7 +799,7 @@ def _size_masks(render: Render, source: str) -> list[np.ndarray]:
 def _looser(render: Render, source: str, front: bytes, front_options: RenderOptions, scores: dict[int, Fraction],
             info: dict) -> str:
     """Step 6 on the scores of step 3 by elevation (0 among them): `source` pitched when the looser fit holds, else
-    `source` unchanged; what it measured goes to info."""
+    `source` unchanged; what it read goes to info."""
     best, fit, gain, _ = best_elevation(scores)
     fires = (best >= MIN_ELEVATION and best in PITCH and (FIT_MIN is None or fit >= FIT_MIN)
              and (LOOSE_GAIN_MIN is None or gain >= LOOSE_GAIN_MIN))
@@ -848,7 +848,7 @@ def _with_fallback(render: Render, image: bytes, source: str, front: bytes, fron
                    info: dict) -> str:
     """Steps 1-7 (_stacked), then step 8 where they end with the module unpitched after a decision. One render cache
     under both, so step 8 repeats no render of steps 2-7 (and steps 1-7 call the renderer exactly as without step 8).
-    What step 8 measured goes to info["fallback"]; a step-8 pitch also sets outcome, pitch and via in info."""
+    What step 8 read goes to info["fallback"]; a step-8 pitch also sets outcome, pitch and via in info."""
     made: dict[tuple[str, RenderOptions], bytes] = {}
 
     def once(text: str, options: RenderOptions) -> bytes:
@@ -1098,7 +1098,7 @@ def probe_low(png: bytes) -> bool | None:
 
 def _fallback(render: Render, image: bytes, source: str, info: dict) -> str:
     """Step 8 on the module that steps 1-7 keep unpitched: `source` pitched when the fallback fit fires, the level-photo
-    test does not hold and the probe reads low; else `source` unchanged. What it measured goes to info."""
+    test does not hold and the probe reads low; else `source` unchanged. What it read goes to info."""
     mask, rgb, diag = fallback_mask(image)
     info["photo"] = diag
     if mask is None:
